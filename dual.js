@@ -32,7 +32,7 @@
     get(slot).srcObject=null
     label(slot,text)
   }
-  async function connect(slot,id){
+  async function connect(slot,id,audio=false){
     if(!id){label(slot,'Offline');return}
     if(publisher?.id===id){
       get(slot).srcObject=publisher.stream
@@ -47,10 +47,27 @@
     label(slot,'Connecting…')
     try{
       peer.addTransceiver('video',{direction:'recvonly'})
-      peer.ontrack=e=>{if(alive()&&e.track.kind==='video') get(slot).srcObject=new MediaStream([e.track])}
+      if(audio)peer.addTransceiver('audio',{direction:'recvonly'})
+      const video=get(slot)
+      const media=new MediaStream()
+      video.muted=!audio
+      video.srcObject=media
+      peer.ontrack=e=>{
+        if(!alive()||!(e.track.kind==='video'||(audio&&e.track.kind==='audio')))return
+        media.addTrack(e.track)
+        video.play().catch(()=>{
+          if(!alive()||video.muted)return
+          video.muted=true
+          video.play().catch(()=>{})
+          label(slot,'Live · unmute for sound')
+        })
+      }
       peer.onconnectionstatechange=()=>{
         if(!alive())return
-        if(peer.connectionState==='connected'){clearTimeout(c.timeout);label(slot,'Live')}
+        if(peer.connectionState==='connected'){
+          clearTimeout(c.timeout)
+          label(slot,audio?(media.getAudioTracks().length?(video.muted?'Live · unmute for sound':'Live · audio'):'Live · audio unavailable'):'Live')
+        }
         if(peer.connectionState==='failed')fail()
       }
       c.timeout=setTimeout(fail,50000)
@@ -83,17 +100,17 @@
     const rev=epoch
     refreshing=true
     try{
-      const rows=await api2('devices?video=eq.true&select=id,source_kind,seen_at&order=seen_at.desc')
+      const rows=await api2('devices?video=eq.true&select=id,source_kind,seen_at,mic&order=seen_at.desc')
       if(rev!==epoch)return
       for(const slot of slots){
         const select=get(slot+'-id'), old=select.value
         const sources=rows.filter(d=>d.source_kind===slot&&Date.now()-Date.parse(d.seen_at)<60000)
         select.replaceChildren(...sources.map(d=>new Option((slot==='pc'?'PC ':'Laptop ')+d.id.slice(0,8),d.id)))
         if(sources.some(d=>d.id===old))select.value=old
-        if(watching&&!calls.has(slot))connect(slot,select.value)
+        if(watching&&!calls.has(slot))connect(slot,select.value,slot==='pc'&&sources.some(d=>d.id===select.value&&d.mic))
         else if(!watching&&!calls.has(slot))label(slot,sources.length?'Available':'Offline')
       }
-      get('message').textContent=watching?'Watching available cameras · video only':'Choose cameras and select Watch both'
+      get('message').textContent=watching?'Watching available cameras · use the PC player for sound':'Choose cameras and select Watch both'
     }catch{if(rev===epoch)get('message').textContent='Check account access and dual camera SQL setup'}
     finally{refreshing=false}
   }
@@ -172,7 +189,7 @@
       refresh()
     }catch{if(p===publisher){endShare();get('sharing').textContent='Sharing unavailable · check camera permission and database'}}
   }
-  for(const slot of slots)get(slot+'-id').onchange=()=>{drop(slot);if(watching)connect(slot,get(slot+'-id').value)}
+  for(const slot of slots)get(slot+'-id').onchange=()=>{drop(slot);if(watching)refresh()}
   get('watch').onclick=()=>{stopView();watching=true;refresh();timer=setInterval(refresh,9000)}
   get('stop').onclick=stopView
   get('refresh').onclick=refresh
