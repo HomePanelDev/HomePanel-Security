@@ -28,11 +28,11 @@ function setBusy(on){busy=on;$("auth-submit").disabled=on;renderPanel();}
 function resetSearch(){clearLibrary();}
 function setMode(){}
 class ApiError extends Error{constructor(message,status){super(message);this.status=status;}}
-async function api(path,{method="GET",body,token}={}){
+async function api(path,{method="GET",body,token,representation=false}={}){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
   try{
     const headers={"apikey":config.key,"Accept":"application/json","Content-Type":"application/json"};
-    if(token)headers.Authorization="Bearer "+token;
+    if(representation)headers.Prefer="return=representation";if(token)headers.Authorization="Bearer "+token;
     const r=await fetch(config.url+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),signal:controller.signal,redirect:"error",cache:"no-store"});
     const raw=await r.text();let data=null;try{data=raw?JSON.parse(raw):null;}catch{}
     if(!r.ok)throw new ApiError(data?.msg||data?.message||data?.error_description||"Cloud request failed.",r.status);
@@ -44,7 +44,7 @@ function adopt(data){
   session={access_token:data.access_token,refresh_token:data.refresh_token,expires:Date.now()+Math.max(1,Number(data.expires_in)||3600)*1000,email:data.user?.email||session?.email||$("email").value};
   save(sessionKey(),session);
 }
-function clearSession(){stopWatch();resetSearch();sessionGeneration++;if(config)remove(sessionKey());session=null;panel=null;panels=[];screen("auth");setMode(false);}
+function clearSession(){window.hpDual?.stop();window.directPC?.stop();stopWatch();resetSearch();sessionGeneration++;if(config)remove(sessionKey());session=null;panel=null;panels=[];screen("auth");setMode(false);}
 async function refreshToken(force=false){
   if(!session)throw new ApiError("Sign in first.",401);
   if(!force&&session.expires>Date.now()+60000)return session.access_token;
@@ -94,7 +94,7 @@ $("auth-form").onsubmit=async e=>{
  try{adopt(await api("/auth/v1/token?grant_type=password",{method:"POST",body:{email:$("email").value.trim(),password}}));signedIn();}
  catch(e){feedback(e.message,true);}finally{setBusy(false);}
 };
-function signedIn(){screen("dashboard");$("account").textContent=session.email;fetchPanels();}
+function signedIn(){window.hpDual?.refresh();window.directPC?.refresh();screen("dashboard");$("account").textContent=session.email;fetchPanels();}
 function renderPanel(){
  const c=state().security||{},ok=online();
  $("health").textContent=!panel?"No linked laptop":!ok?"Laptop offline":!c.cloud_allowed?"Enable cloud camera access on laptop":"Online";
